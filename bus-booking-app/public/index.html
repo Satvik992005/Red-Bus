@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Bus Booking</title>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .form-group { margin: 10px 0; }
+        input, select, button { padding: 8px; margin: 5px; }
+        .bus-card { border: 1px solid #ddd; padding: 15px; margin: 10px 0; }
+        .book-btn { background: #007bff; color: white; border: none; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Bus Booking System</h1>
+        
+        <div class="form-group">
+            <input type="text" id="from" placeholder="From City">
+            <input type="text" id="to" placeholder="To City">
+            <button onclick="searchBuses()">Search Buses</button>
+        </div>
+        
+        <div id="buses"></div>
+        
+        <div id="bookingForm" style="display:none;">
+            <h3>Book Your Seat</h3>
+            <input type="text" id="passengerName" placeholder="Passenger Name">
+            <input type="email" id="email" placeholder="Email">
+            <input type="tel" id="phone" placeholder="Phone">
+            <input type="number" id="seatCount" placeholder="Number of Seats" min="1">
+            <button onclick="bookTicket()">Book Now</button>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let selectedBus = null;
+        
+        socket.on('seatUpdate', (data) => {
+            // Update seat count in real-time
+            const busCards = document.querySelectorAll('.bus-card');
+            busCards.forEach(card => {
+                if (card.dataset.busId === data.busId) {
+                    const seatInfo = card.querySelector('.seat-info');
+                    seatInfo.textContent = `Available Seats: ${data.availableSeats}`;
+                    
+                    // Show booking notification
+                    showNotification(`${data.booking.passengerName} booked ${data.booking.seats} seat(s)`);
+                }
+            });
+        });
+        
+        function showNotification(message) {
+            const notification = document.createElement('div');
+            notification.style.cssText = 'position:fixed;top:20px;right:20px;background:#28a745;color:white;padding:10px;border-radius:5px;z-index:1000';
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 3000);
+        }
+
+        async function searchBuses() {
+            const from = document.getElementById('from').value;
+            const to = document.getElementById('to').value;
+            
+            const response = await fetch(`/api/buses?from=${from}&to=${to}`);
+            const buses = await response.json();
+            
+            const busesDiv = document.getElementById('buses');
+            busesDiv.innerHTML = buses.map(bus => `
+                <div class="bus-card" data-bus-id="${bus._id}">
+                    <h3>${bus.name}</h3>
+                    <p>${bus.from} → ${bus.to}</p>
+                    <p>Departure: ${bus.departure} | Arrival: ${bus.arrival}</p>
+                    <p>Price: ₹${bus.price} | <span class="seat-info">Available Seats: ${bus.seats}</span></p>
+                    <button class="book-btn" onclick="selectBus('${bus._id}', ${bus.price})">Select</button>
+                </div>
+            `).join('');
+            
+            // Join route room for real-time updates
+            socket.emit('joinRoute', { from, to });
+        }
+
+        function selectBus(busId, price) {
+            selectedBus = { id: busId, price };
+            document.getElementById('bookingForm').style.display = 'block';
+        }
+
+        async function bookTicket() {
+            const booking = {
+                busId: selectedBus.id,
+                passengerName: document.getElementById('passengerName').value,
+                email: document.getElementById('email').value,
+                phone: document.getElementById('phone').value,
+                seats: parseInt(document.getElementById('seatCount').value),
+                totalPrice: selectedBus.price * parseInt(document.getElementById('seatCount').value)
+            };
+
+            const response = await fetch('/api/booking', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(booking)
+            });
+
+            const result = await response.json();
+            if (result.success) {
+                alert(`Booking confirmed! Booking ID: ${result.bookingId}`);
+                document.getElementById('bookingForm').style.display = 'none';
+                searchBuses();
+            }
+        }
+    </script>
+</body>
+</html>
